@@ -19,6 +19,8 @@ import { useWallet } from "@/src/context/WalletContext";
 import ArchiveBanner from "@/components/ArchiveBanner";
 import PortfolioChart from "@/components/PortfolioChart";
 import StreamExpiryAlerts from "@/components/StreamExpiryAlerts";
+import PullToRefreshIndicator from "@/components/PullToRefreshIndicator";
+import { usePullToRefresh } from "@/src/lib/usePullToRefresh";
 
 type DashboardState = "loading" | "filtered-empty" | "empty" | "ready";
 
@@ -243,6 +245,24 @@ function DashboardContent() {
 
   const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
 
+  // ── Pull-to-refresh ──────────────────────────────────────────────────────
+  const handlePullRefresh = useCallback(async () => {
+    if (!address) return;
+    try {
+      const data = await rpcFetch(() =>
+        Promise.resolve(watchClaimable(getStreamsForWallet(address))),
+      );
+      setStreams(data);
+    } catch {
+      // rpcFetch surfaces errors via toast; keep current data on failure.
+    }
+  }, [address, rpcFetch]);
+
+  const { isPulling, pullDistance, isRefreshing } = usePullToRefresh({
+    onRefresh: handlePullRefresh,
+    disabled: loading,
+  });
+
   const handleBulkCancel = useCallback(async () => {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return;
@@ -306,6 +326,11 @@ function DashboardContent() {
 
   return (
     <main id="main-content" tabIndex={-1} className="min-h-screen bg-gray-900 text-white p-4 sm:p-8">
+      <PullToRefreshIndicator
+        isPulling={isPulling}
+        pullDistance={pullDistance}
+        isRefreshing={isRefreshing}
+      />
       <div className="max-w-6xl mx-auto">
         <div className="flex justify-between items-center mb-6">
           <h1 className="text-2xl font-bold">Dashboard</h1>

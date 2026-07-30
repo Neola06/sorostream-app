@@ -7,10 +7,11 @@
  *   - Offline fallback: serve the cached root "/" when a navigation fails.
  */
 
-const CACHE_NAME = "sorostream-v1";
+const CACHE_NAME = "sorostream-v2";
 
 const PRECACHE_URLS = [
   "/",
+  "/offline",
   "/manifest.json",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
@@ -65,10 +66,12 @@ self.addEventListener("fetch", (event) => {
   // Never cache RPC/API calls.
   if (isNetworkOnly(url)) return;
 
-  // Navigation requests: try network, fall back to cached "/".
+  // Navigation requests: try network, fall back to cached "/offline" page.
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request).catch(() => caches.match("/")),
+      fetch(request).catch(() =>
+        caches.match("/offline").then((cached) => cached ?? caches.match("/")),
+      ),
     );
     return;
   }

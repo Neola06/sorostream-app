@@ -47,6 +47,7 @@ import {
 } from "@/src/lib/share";
 import StreamShareButtons from "@/components/StreamShareButtons";
 import StreamCloneModal from "@/components/StreamCloneModal";
+import StreamHealthIndicator from "@/components/StreamHealthIndicator";
 
 /** Grace period in seconds before a cancel is submitted on-chain. */
 const CANCEL_GRACE_SECONDS = 5;
@@ -167,9 +168,14 @@ export default function StreamDetail({ params }: { params: { id: string } }) {
    * optimisticDeposit — shown next to stream balance:
    *   null  → use stream.deposit
    *   n     → optimistic value while top-up tx is in-flight
+   *
+   * optimisticStatus — shown in the status badge:
+   *   null        → use stream.status
+   *   "Cancelled" → immediately after cancel is confirmed (grace period ends)
    */
   const [optimisticClaimable, setOptimisticClaimable] = useState<number | null>(null);
   const [optimisticDeposit, setOptimisticDeposit] = useState<number | null>(null);
+  const [optimisticStatus, setOptimisticStatus] = useState<StreamData["status"] | null>(null);
 
   // ── Grace-period timer refs ────────────────────────────────────────────────
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -378,6 +384,9 @@ export default function StreamDetail({ params }: { params: { id: string } }) {
     setCancelPending(false);
     setCancelLoading(true);
 
+    // Optimistically update the status badge immediately so the UI feels fast
+    setOptimisticStatus("Cancelled");
+
     if (cancelToastIdRef.current !== null) {
       removeToast(cancelToastIdRef.current);
       cancelToastIdRef.current = null;
@@ -387,14 +396,18 @@ export default function StreamDetail({ params }: { params: { id: string } }) {
       const result = await sorostream.cancelStream(params.id);
       // Refresh stream data so status transitions to Cancelled
       const updated = await sorostream.getStream(params.id);
-      if (updated) setStream(updated);
+      if (updated) {
+        setStream(updated);
+        setOptimisticStatus(null); // real data is now available
+      }
       addToast(`Stream cancelled. Tx: ${result.txHash}`, "success");
     } catch {
+      setOptimisticStatus(null); // revert optimistic update on failure
       addToast("Cancellation failed. Please try again.", "error");
     } finally {
       setCancelLoading(false);
     }
-  }, [addToast, removeToast]);
+  }, [addToast, removeToast, params.id]);
 
   // ── Cancel: undo during grace period ──────────────────────────────────────
   const handleCancelUndo = useCallback(() => {
@@ -498,6 +511,7 @@ export default function StreamDetail({ params }: { params: { id: string } }) {
   const formatUSDC = (stroops: number) => (stroops / 10_000_000).toFixed(2);
   const displayDeposit = optimisticDeposit != null ? optimisticDeposit : stream?.deposit ?? 0;
   const isDepositOptimistic = optimisticDeposit != null;
+  const displayStatus = optimisticStatus ?? stream?.status;
 
 
 
@@ -649,16 +663,16 @@ export default function StreamDetail({ params }: { params: { id: string } }) {
           <span className="hidden sm:inline" aria-hidden="true">|</span>
           <span
             className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-              stream.status === "Active"
+              displayStatus === "Active"
                 ? "bg-green-900 text-green-400"
-                : stream.status === "Cancelled"
+                : displayStatus === "Cancelled"
                 ? "bg-red-900 text-red-400"
                 : "bg-gray-700 text-gray-400"
             }`}
-            aria-label={`Status: ${stream.status}`}
+            aria-label={`Status: ${displayStatus}`}
             data-testid="stream-status"
           >
-            {stream.status}
+            {displayStatus}
           </span>
         </div>
 
@@ -908,6 +922,19 @@ export default function StreamDetail({ params }: { params: { id: string } }) {
               </div>
             )}
           </div>
+
+          {/* Stream health indicator */}
+          <StreamErrorBoundary section="Stream Health">
+            <StreamHealthIndicator
+              stream={{
+                status: stream.status,
+                endTime: stream.endTime,
+                startTime: stream.startTime,
+                flowRate: stream.flowRate,
+                deposit: stream.deposit,
+              }}
+            />
+          </StreamErrorBoundary>
 
           {/* Claimable balance — optimistic withdraw support */}
           <StreamErrorBoundary section="Live Counter" resetKey={stream.id}>
